@@ -92,7 +92,8 @@ small { font-size: .74rem; }
 .balance-card::after { position: absolute; top: -52px; right: -45px; z-index: -1; width: 190px; height: 190px; border: 1px solid rgba(243, 197, 75, .28); border-radius: 50%; content: ""; box-shadow: 0 0 0 20px rgba(243, 197, 75, .04), 0 0 0 40px rgba(243, 197, 75, .03); }
 .balance-card-top, .balance-card-bottom { display: flex; align-items: center; justify-content: space-between; color: #aebdc0; font-size: .76rem; }
 .balance-eye { display: inline-grid; width: 30px; height: 30px; place-items: center; border-radius: 9px; color: #d9e8e5; background: rgba(255, 255, 255, .1); }
-.balance-amount { display: block; margin: 20px 0 24px; color: #fff; font-size: clamp(2rem, 9vw, 2.85rem); font-weight: 780; letter-spacing: -.075em; line-height: 1; }
+.balance-amount { display: block; margin: 20px 0 24px; padding: 0; color: #fff; background: transparent; font-size: clamp(2rem, 9vw, 2.85rem); font-weight: 780; letter-spacing: -.075em; line-height: 1; text-align: left; cursor: pointer; }
+.balance-amount:hover { color: var(--gold); }
 .balance-card-bottom span { display: inline-flex; align-items: center; gap: 6px; }
 .balance-status { padding: 5px 8px; border-radius: 999px; color: #e9f9e7; background: rgba(43, 184, 138, .2); font-size: .65rem !important; font-weight: 800; }
 .balance-glow { position: absolute; bottom: -40px; left: 18%; width: 45%; height: 56px; border-radius: 50%; background: rgba(43, 184, 138, .3); filter: blur(26px); }
@@ -170,6 +171,10 @@ small { font-size: .74rem; }
 .account-card > p { margin: 4px 0 17px; color: var(--muted); font-size: .71rem; }
 .account-card-bottom { display: flex; justify-content: space-between; align-items: end; gap: 8px; }
 .account-card-bottom b { font-size: 1rem; letter-spacing: -.04em; } .account-card-bottom span { color: var(--muted); font-size: .65rem; }
+.balance-edit-context { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: var(--surface-soft); }
+.balance-edit-context > div { display: grid; gap: 3px; }
+.balance-edit-context strong { font-size: .78rem; }
+.balance-edit-context small { color: var(--muted); font-size: .65rem; }
 .empty-card { display: grid; justify-items: center; gap: 8px; padding: 30px 18px; border: 1px dashed #cbd9d5; border-radius: 17px; color: var(--muted); background: var(--surface); text-align: center; }
 .empty-icon { display: grid; width: 48px; height: 48px; place-items: center; border-radius: 15px; color: var(--green-deep); background: var(--green-pale); }
 .empty-card strong { color: var(--text); font-size: .86rem; } .empty-card p { max-width: 280px; margin: 0 0 7px; font-size: .72rem; line-height: 1.5; }

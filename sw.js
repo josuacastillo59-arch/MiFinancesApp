@@ -1,4 +1,4 @@
-const CACHE_NAME = "thrift-help-v6";
+const CACHE_NAME = "thrift-help-v7";
 const APP_SHELL = [
   "./",
   "./index.html",

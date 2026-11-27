@@ -310,7 +310,7 @@ function renderHome() {
     <div class="home-intro"><div><p class="eyebrow">${formatLongDate()}</p><h2>${greeting}</h2></div><div class="profile-orb">${state.profile.name ? escapeHTML(state.profile.name.slice(0, 1).toUpperCase()) : icon("user", 19)}</div></div>
     <article class="balance-card">
       <div class="balance-card-top"><span>Balance total</span><button class="balance-eye" data-action="toggle-balance" aria-label="Ocultar balance">${icon("spark", 17)}</button></div>
-      <strong class="balance-amount" data-balance>${formatMoney(currentBalance())}</strong>
+      <button class="balance-amount" data-balance data-action="edit-balance" type="button" aria-label="Editar balance de la cuenta principal">${formatMoney(currentBalance())}</button>
       <div class="balance-card-bottom"><span>${icon("wallet", 15)} ${escapeHTML(main?.name || "Cuenta principal")}</span><span class="balance-status">Disponible</span></div>
       <div class="balance-glow"></div>
     </article>
@@ -443,6 +443,12 @@ function openPrimaryAccountModal() {
   openModal(`<div class="modal-heading"><div><p class="eyebrow">Primer paso</p><h2>Crea tu cuenta principal</h2></div><button class="icon-button" data-action="close-modal" aria-label="Cerrar">${icon("close", 20)}</button></div><form id="primary-account-form" class="modal-form"><label class="field-label">Nombre de la cuenta<input name="name" placeholder="Nombre de la cuenta" required autofocus /></label><label class="field-label">Tipo de cuenta<input name="type" value="Cuenta personal" required /></label><label class="amount-field"><span>Saldo inicial <em class="optional">opcional</em></span><div><b>₡</b><input name="initialBalance" type="number" min="0" step="1" inputmode="decimal" placeholder="0" /></div></label><p class="form-hint">${icon("info", 14)} Puedes agregar saldo o ingresos más adelante.</p><button class="primary-button full-width" type="submit">Crear cuenta principal</button></form>`);
 }
 
+function openBalanceModal() {
+  const account = getPrimaryAccount();
+  if (!account) return openPrimaryAccountModal();
+  openModal(`<div class="modal-heading"><div><p class="eyebrow">Cuenta principal</p><h2>Actualiza tu balance</h2></div><button class="icon-button" data-action="close-modal" aria-label="Cerrar">${icon("close", 20)}</button></div><form id="balance-form" class="modal-form"><div class="balance-edit-context"><span class="account-emblem">${icon("wallet", 20)}</span><div><strong>${escapeHTML(account.name)}</strong><small>Saldo actual: ${formatMoney(account.balance)}</small></div></div><label class="amount-field"><span>Nuevo balance</span><div><b>₡</b><input name="balance" type="number" min="0" step="1" inputmode="decimal" value="${account.balance}" required autofocus /></div></label><p class="form-hint">${icon("info", 14)} Esto ajusta el saldo de la cuenta y no crea un ingreso.</p><button class="primary-button full-width" type="submit">Guardar balance</button></form>`);
+}
+
 function openAccountModal(account = null) {
   openModal(`<div class="modal-heading"><div><p class="eyebrow">${account ? "Editar cuenta" : "Nueva cuenta"}</p><h2>${account ? "Actualiza los datos" : "Crea un espacio"}</h2></div><button class="icon-button" data-action="close-modal" aria-label="Cerrar">${icon("close", 20)}</button></div><form id="account-form" class="modal-form" data-id="${account?.id || ""}"><label class="field-label">Nombre de la cuenta<input name="name" value="${escapeHTML(account?.name || "")}" placeholder="Nombre de la cuenta" required /></label><label class="field-label">Tipo de cuenta<input name="type" value="${escapeHTML(account?.type || "Cuenta personal")}" placeholder="Tipo de cuenta" required /></label>${account?.primary ? '<p class="form-hint">'+icon("info", 14)+" Esta es tu cuenta principal y no se puede eliminar.</p>" : ""}<button class="primary-button full-width" type="submit">${account ? "Guardar cambios" : "Crear cuenta"}</button></form>`);
 }
@@ -522,6 +528,7 @@ function handleAction(event) {
   if (action === "quick-expense") return openMovementModal("expense");
   if (action === "quick-income") return openMovementModal("income");
   if (action === "quick-transfer") return openMovementModal("transfer");
+  if (action === "edit-balance") return openBalanceModal();
   if (action === "create-primary-account") return openPrimaryAccountModal();
   if (action === "add-account") return state.accounts.length ? openAccountModal() : openPrimaryAccountModal();
   if (action === "edit-primary-account") return openAccountModal(getPrimaryAccount());
@@ -644,6 +651,18 @@ document.addEventListener("submit", (event) => {
   if (!(form instanceof HTMLFormElement)) return;
   event.preventDefault();
   if (form.id === "movement-form") return handleMovementSubmit(form);
+  if (form.id === "balance-form") {
+    const account = getPrimaryAccount();
+    const newBalance = Math.max(0, Number(new FormData(form).get("balance")) || 0);
+    if (!account) return;
+    const previousBalance = account.balance;
+    account.balance = newBalance;
+    addLog("Balance actualizado", `${account.name} · ${formatMoney(previousBalance)} → ${formatMoney(newBalance)}`);
+    persist();
+    closeModal();
+    render();
+    return;
+  }
   if (form.id === "primary-account-form") {
     const data = new FormData(form);
     const name = String(data.get("name") || "").trim();
