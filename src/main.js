@@ -140,7 +140,7 @@ let cloudSession = null;
 let cloudStatus = "Sin cuenta conectada";
 let cloudSyncTimer = null;
 let installPrompt = null;
-const ANDROID_APK_URL = "https://github.com/josuacastillo59-arch/MiFinancesApp/releases/download/android-latest/app-debug.apk";
+const ANDROID_APK_URL = "https://github.com/josuacastillo59-arch/MiFinancesApp/releases/download/android-latest/app-release.apk";
 
 function persistLocal() {
   const storageKey = cloudSession ? `${STORAGE_KEY}:${cloudSession.user.id}` : STORAGE_KEY;

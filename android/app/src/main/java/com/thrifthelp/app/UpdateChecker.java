@@ -41,7 +41,7 @@ public final class UpdateChecker {
                         JSONObject asset = assets.getJSONObject(index);
                         String name = asset.optString("name");
                         if ("version.json".equals(name)) versionUrl = asset.optString("browser_download_url");
-                        if ("app-debug.apk".equals(name)) apkUrl = asset.optString("browser_download_url");
+                        if ("app-release.apk".equals(name)) apkUrl = asset.optString("browser_download_url");
                     }
                 }
                 if (versionUrl == null || apkUrl == null) return;
