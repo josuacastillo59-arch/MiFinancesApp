@@ -45,7 +45,8 @@ public final class UpdateChecker {
                     }
                 }
                 if (versionUrl == null || apkUrl == null) return;
-                JSONObject version = new JSONObject(get(versionUrl));
+                String cacheBustedVersionUrl = versionUrl + (versionUrl.contains("?") ? "&" : "?") + "update=" + System.currentTimeMillis();
+                JSONObject version = new JSONObject(get(cacheBustedVersionUrl));
                 int remoteCode = version.optInt("versionCode", 0);
                 String remoteName = version.optString("versionName", "");
                 if (remoteCode > currentVersionCode) {
@@ -75,8 +76,10 @@ public final class UpdateChecker {
         HttpURLConnection connection = (HttpURLConnection) new URL(urlValue).openConnection();
         connection.setConnectTimeout(8000);
         connection.setReadTimeout(10000);
+        connection.setUseCaches(false);
         connection.setRequestProperty("Accept", "application/vnd.github+json");
         connection.setRequestProperty("User-Agent", "ThriftHelp-Android");
+        connection.setRequestProperty("Cache-Control", "no-cache");
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(connection.getInputStream()))) {
             StringBuilder result = new StringBuilder();
             String line;
