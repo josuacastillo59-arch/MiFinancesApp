@@ -38,4 +38,6 @@ tasks.register("prepareWebAppAssets", Sync) {
 }
 
 tasks.named("preBuild").configure { dependsOn("prepareWebAppAssets") }
-tasks.named("mergeDebugAssets").configure { dependsOn("prepareWebAppAssets") }
+tasks.configureEach {
+    if (name == "mergeDebugAssets") dependsOn("prepareWebAppAssets")
+}
