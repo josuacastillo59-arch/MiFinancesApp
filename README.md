@@ -23,10 +23,13 @@ Después abre `http://localhost:4173`.
 - Metas de ahorro con barra de avance y reducción del progreso.
 - Pagos habituales con generación automática al abrir la aplicación.
 - Historial visible de acciones y movimientos automáticos.
-- Tema claro y oscuro.
+- Modo oscuro único, optimizado para uso móvil.
 - Datos persistentes en el dispositivo mediante almacenamiento local.
 - Exportación de una copia JSON de los datos.
 - Manifiesto y service worker preparados para instalar como PWA en Android.
+- Acceso rápido "Anotar gasto" desde el menú contextual de la app instalada y desde una notificación con acción.
+- Acción "🎙 Hablar" en la notificación y dictado por voz para completar monto, descripción y categoría.
+- Sincronización opcional con Supabase mediante cuenta de usuario y RLS.
 - Solicitud de permisos y base para recordatorios del dispositivo.
 
 ## Estructura

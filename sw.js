@@ -1,9 +1,10 @@
-const CACHE_NAME = "thrift-help-v7";
+const CACHE_NAME = "thrift-help-v10";
 const APP_SHELL = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./src/main.js",
+  "./src/supabase.js",
   "./src/styles.css",
   "./referencia/referencia-logo-thrift-help.png",
   "./referencia/thrift-help-app-icon.svg"
@@ -28,8 +29,14 @@ self.addEventListener("fetch", (event) => {
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
+  const targetUrl = event.action === "quick-voice"
+    ? "./?quickAction=voice"
+    : event.action === "quick-expense"
+      ? "./?quickAction=expense"
+      : event.notification.data?.url || "./";
   event.waitUntil(clients.matchAll({ type: "window", includeUncontrolled: true }).then((windows) => {
     const activeWindow = windows.find((window) => "focus" in window);
-    return activeWindow ? activeWindow.focus() : clients.openWindow("./");
+    if (!activeWindow) return clients.openWindow(targetUrl);
+    return activeWindow.navigate(targetUrl).then(() => activeWindow.focus());
   }));
 });

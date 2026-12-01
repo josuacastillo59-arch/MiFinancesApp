@@ -1,3 +1,5 @@
+import { getSupabase } from "./supabase.js";
+
 const app = document.querySelector("#app");
 
 if (!app) throw new Error("No se encontró el contenedor principal de Thrift Help.");
@@ -19,6 +21,10 @@ const iconPaths = {
   bell: '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>',
   arrowUp: '<path d="m5 12 7-7 7 7M12 5v14"/>',
   arrowDown: '<path d="m19 12-7 7-7-7M12 19V5"/>',
+  mic: '<path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z"/><path d="M19 11v1a7 7 0 0 1-14 0v-1M12 19v3M8 22h8"/>',
+  expenseReceipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2V3Z"/><path d="M9 8h6M9 12h4"/><path d="m15 16-1.5 1.5L12 16"/>',
+  incomeWallet: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4H19a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6.5A2.5 2.5 0 0 1 4 17.5v-11Z"/><path d="M4 8h17M16 14h.01"/><path d="M12 11v6M9 14h6"/>',
+  transferFlow: '<circle cx="7" cy="7" r="3"/><circle cx="17" cy="17" r="3"/><path d="M9.5 8.5 14.5 13.5M14 7h6M17 4l3 3-3 3M10 17H4M7 14l-3 3 3 3"/>',
   transfer: '<path d="M7 7h13l-3-3M17 17H4l3 3M20 7l-3 3M4 17l3-3"/>',
   chart: '<path d="M4 19V5M4 19h16"/><path d="m7 15 3-4 3 2 5-7"/>',
   settings: '<path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Z"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.88l.06.06-1.76 1.76-.06-.06a1.7 1.7 0 0 0-1.88-.34 1.7 1.7 0 0 0-1.03 1.56V20h-2.5v-.14a1.7 1.7 0 0 0-1.03-1.56 1.7 1.7 0 0 0-1.88.34l-.06.06-1.76-1.76.06-.06A1.7 1.7 0 0 0 8.24 15a1.7 1.7 0 0 0-1.56-1.03H6.5v-2.5h.18A1.7 1.7 0 0 0 8.24 10a1.7 1.7 0 0 0-.34-1.88l-.06-.06L9.6 6.3l.06.06a1.7 1.7 0 0 0 1.88.34A1.7 1.7 0 0 0 12.57 5V4.8h2.5V5a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.88-.34l.06-.06 1.76 1.76-.06.06a1.7 1.7 0 0 0-.34 1.88A1.7 1.7 0 0 0 21 10.89h.2v2.5H21A1.7 1.7 0 0 0 19.4 15Z"/>',
@@ -99,7 +105,7 @@ function defaultState() {
   return {
     version: 2,
     profile: { name: "", email: "" },
-    settings: { theme: "light", notifications: false },
+    settings: { theme: "dark", notifications: false },
     categories: [...categoryDefaults],
     accounts: [],
     transactions: [],
@@ -112,7 +118,10 @@ function defaultState() {
 function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    if (saved?.version === 2) return saved;
+    if (saved?.version === 2) {
+      saved.settings = { ...saved.settings, theme: "dark" };
+      return saved;
+    }
   } catch (error) {
     console.warn("No se pudo leer el estado local", error);
   }
@@ -123,9 +132,82 @@ let state = loadState();
 let currentView = "home";
 let transactionFilter = "all";
 let setupPrompted = false;
+let pendingQuickCapture = false;
+let pendingQuickVoice = false;
+let speechRecognition = null;
+let supabase = null;
+let cloudSession = null;
+let cloudStatus = "Sin cuenta conectada";
+let cloudSyncTimer = null;
+
+function persistLocal() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function queueCloudSync() {
+  if (!cloudSession) return;
+  clearTimeout(cloudSyncTimer);
+  cloudSyncTimer = setTimeout(() => pushStateToCloud(), 450);
+}
+
+async function pushStateToCloud() {
+  if (!cloudSession) return;
+  const { error } = await supabase.from("user_state").upsert({
+    id: cloudSession.user.id,
+    payload: state,
+    updated_at: new Date().toISOString()
+  }, { onConflict: "id" });
+  cloudStatus = error ? "Error de sincronización" : "Sincronizado";
+  if (error) console.warn("No se pudo sincronizar con Supabase", error);
+}
 
 function persist() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  persistLocal();
+  queueCloudSync();
+}
+
+async function pullStateFromCloud() {
+  if (!cloudSession) return;
+  const { data, error } = await supabase.from("user_state").select("payload").eq("id", cloudSession.user.id).maybeSingle();
+  if (error) {
+    cloudStatus = "Error de sincronización";
+    console.warn("No se pudo leer Supabase", error);
+    return;
+  }
+  if (data?.payload?.version === 2) {
+    state = { ...defaultState(), ...data.payload, settings: { ...defaultState().settings, ...data.payload.settings } };
+    persistLocal();
+  } else {
+    await pushStateToCloud();
+  }
+  cloudStatus = "Sincronizado";
+  render();
+}
+
+async function initCloudSync() {
+  try {
+    supabase = await getSupabase();
+  } catch (error) {
+    cloudStatus = "Modo local (sin conexión)";
+    console.warn("Supabase no está disponible; se mantiene el modo local", error);
+    render();
+    return;
+  }
+  const { data, error } = await supabase.auth.getSession();
+  if (error) {
+    cloudStatus = "Supabase no disponible";
+    return;
+  }
+  cloudSession = data.session;
+  cloudStatus = cloudSession ? "Conectando…" : "Sin cuenta conectada";
+  if (cloudSession) await pullStateFromCloud();
+  supabase.auth.onAuthStateChange((_event, session) => {
+    cloudSession = session;
+    cloudStatus = session ? "Conectando…" : "Sin cuenta conectada";
+    if (session) void pullStateFromCloud();
+    else render();
+  });
+  render();
 }
 
 function addLog(action, detail) {
@@ -214,7 +296,7 @@ async function requestNotifications() {
   addLog(permission === "granted" ? "Notificaciones activadas" : "Notificaciones rechazadas", "Preferencia del dispositivo");
   persist();
   render();
-  if (permission === "granted") showNotification("Thrift Help está listo", { body: "Te avisaremos cuando se acerquen tus pagos.", icon: "./referencia/referencia-logo-thrift-help.png" });
+  if (permission === "granted") showQuickCaptureNotification();
 }
 
 async function showNotification(title, options) {
@@ -226,6 +308,21 @@ async function showNotification(title, options) {
   } catch (error) {
     console.warn("No se pudo mostrar la notificación", error);
   }
+}
+
+function showQuickCaptureNotification() {
+  return showNotification("Anotar gasto", {
+    body: "Registra una salida sin buscar Thrift Help.",
+    icon: "./referencia/thrift-help-app-icon.svg",
+    badge: "./referencia/thrift-help-app-icon.svg",
+    tag: "thrift-help-quick-capture",
+    requireInteraction: true,
+    data: { url: "./?quickAction=expense" },
+    actions: [
+      { action: "quick-voice", title: "🎙 Hablar" },
+      { action: "quick-expense", title: "Anotar gasto" }
+    ]
+  });
 }
 
 function checkUpcomingReminders() {
@@ -274,20 +371,20 @@ function viewMeta() {
     recurring: ["Pagos habituales", "Tus compromisos, bajo control."],
     logs: ["Historial de actividad", "Cada cambio importante queda registrado."],
     categories: ["Categorías", "Organiza tus movimientos como prefieras."],
-    settings: ["Ajustes", "Privacidad, tema y preferencias."]
+    settings: ["Ajustes", "Privacidad y preferencias."]
   }[currentView] || ["Thrift Help", "Control de gastos"];
 }
 
 function renderLogo() {
-  return `<svg class="brand-logo" viewBox="0 0 430 82" role="img" aria-label="Thrift Help">
-    <rect class="brand-mark-bg" x="2" y="4" width="74" height="74" rx="22" />
-    <path class="brand-mark-light" d="M19 24h26M32 24v36" />
-    <path class="brand-mark-green" d="M51 24v36M64 24v36" />
-    <circle class="brand-mark-gold" cx="57.5" cy="42" r="8" />
-    <text class="brand-word-main" x="94" y="43">Thrift</text>
-    <text class="brand-word-help" x="200" y="43">Help</text>
-    <text class="brand-subtitle" x="96" y="67">CONTROL DE GASTOS</text>
-  </svg>`;
+  return `<div class="brand-lockup" role="img" aria-label="Thrift Help">
+    <svg class="brand-mark" viewBox="0 0 74 74" aria-hidden="true">
+      <rect class="brand-mark-bg" x="2" y="2" width="70" height="70" rx="21" />
+      <path class="brand-mark-light" d="M19 22h26M32 22v32" />
+      <path class="brand-mark-green" d="M50 22v32M63 22v32" />
+      <circle class="brand-mark-gold" cx="57" cy="39" r="8" />
+    </svg>
+    <span class="brand-copy"><strong>Thrift <em>Help</em></strong><small>CONTROL DE GASTOS</small></span>
+  </div>`;
 }
 
 function renderHeader() {
@@ -295,7 +392,7 @@ function renderHeader() {
   return `<header class="topbar">
     <div class="topbar-brand">${renderLogo()}</div>
     <div class="topbar-title"><p class="eyebrow">${escapeHTML(subtitle)}</p><h1>${escapeHTML(title)}</h1></div>
-    <div class="topbar-actions"><button class="icon-button notification-button" data-action="request-notifications" aria-label="Configurar notificaciones">${icon("bell", 21)}${state.settings.notifications ? '<i></i>' : ""}</button><button class="quick-add" data-action="quick-expense">${icon("plus", 18)}<span>Agregar</span></button></div>
+    <div class="topbar-actions"><button class="icon-button notification-button" data-action="request-notifications" aria-label="Mostrar acceso rápido para anotar gastos">${icon("bell", 21)}${state.settings.notifications ? '<i></i>' : ""}</button><button class="quick-add" data-action="quick-expense">${icon("plus", 18)}<span>Agregar</span></button></div>
   </header>`;
 }
 
@@ -316,9 +413,9 @@ function renderHome() {
     </article>
     ${setupCard}
     <div class="quick-actions" aria-label="Acciones rápidas">
-      <button class="quick-action expense-action" data-action="quick-expense"><span>${icon("arrowDown", 20)}</span><strong>Gasto</strong><small>Registrar salida</small></button>
-      <button class="quick-action income-action" data-action="quick-income"><span>${icon("arrowUp", 20)}</span><strong>Ingreso</strong><small>Sumar dinero</small></button>
-      <button class="quick-action transfer-action" data-action="quick-transfer"><span>${icon("transfer", 20)}</span><strong>Transferir</strong><small>Mover entre cuentas</small></button>
+      <button class="quick-action expense-action" data-action="quick-expense"><span>${icon("expenseReceipt", 20)}</span><strong>Gasto</strong><small>Registrar salida</small></button>
+      <button class="quick-action income-action" data-action="quick-income"><span>${icon("incomeWallet", 20)}</span><strong>Ingreso</strong><small>Sumar dinero</small></button>
+      <button class="quick-action transfer-action" data-action="quick-transfer"><span>${icon("transferFlow", 20)}</span><strong>Transferir</strong><small>Mover entre cuentas</small></button>
     </div>
     <div class="section-heading"><div><p class="eyebrow">Este mes</p><h2>Tu resumen</h2></div><button class="text-button" data-nav="transactions">Ver movimientos ${icon("chevron", 15)}</button></div>
     <div class="summary-grid"><article class="summary-card"><div class="summary-icon income">${icon("arrowUp", 18)}</div><span>Ingresos</span><strong>${formatMoney(totalsData.income)}</strong><small class="positive-text">Entradas confirmadas</small></article><article class="summary-card"><div class="summary-icon expense">${icon("arrowDown", 18)}</div><span>Gastos</span><strong>${formatMoney(totalsData.expense)}</strong><small class="negative-text">Salidas registradas</small></article></div>
@@ -356,7 +453,7 @@ function renderGoals() {
 
 function renderMore() {
   const profileName = state.profile.name || "Perfil local";
-  return `<section class="view more-view"><article class="profile-card"><div class="profile-orb large">${state.profile.name ? escapeHTML(state.profile.name.slice(0, 1).toUpperCase()) : icon("user", 22)}</div><div><strong>${escapeHTML(profileName)}</strong><p>${state.profile.email ? escapeHTML(state.profile.email) : "Tus datos viven en este dispositivo"}</p></div><button class="icon-button light" data-nav="settings" aria-label="Editar perfil">${icon("edit", 17)}</button></article><div class="menu-group"><p class="eyebrow">Organiza tu día</p><button class="menu-row" data-nav="recurring"><span class="menu-icon green">${icon("repeat", 20)}</span><span><strong>Pagos habituales</strong><small>${state.recurring.filter((item) => item.active).length} activos · generación automática</small></span>${icon("chevron", 17)}</button><button class="menu-row" data-nav="logs"><span class="menu-icon gold">${icon("history", 20)}</span><span><strong>Historial de actividad</strong><small>${state.logs.length} eventos registrados</small></span>${icon("chevron", 17)}</button><button class="menu-row" data-nav="categories"><span class="menu-icon blue">${icon("tag", 20)}</span><span><strong>Categorías</strong><small>${state.categories.length} disponibles</small></span>${icon("chevron", 17)}</button></div><div class="menu-group"><p class="eyebrow">Tu experiencia</p><button class="menu-row" data-nav="settings"><span class="menu-icon purple">${icon("settings", 20)}</span><span><strong>Ajustes</strong><small>Tema, cuenta y notificaciones</small></span>${icon("chevron", 17)}</button><button class="menu-row" data-action="export-data"><span class="menu-icon teal">${icon("download", 20)}</span><span><strong>Guardar una copia</strong><small>Descarga tus datos locales</small></span>${icon("chevron", 17)}</button></div><div class="local-note">${icon("lock", 16)} <span><strong>Modo local activo</strong><br />Tus movimientos se guardan en este dispositivo. Puedes vincular una cuenta más adelante.</span></div></section>`;
+  return `<section class="view more-view"><article class="profile-card"><div class="profile-orb large">${state.profile.name ? escapeHTML(state.profile.name.slice(0, 1).toUpperCase()) : icon("user", 22)}</div><div><strong>${escapeHTML(profileName)}</strong><p>${state.profile.email ? escapeHTML(state.profile.email) : "Tus datos viven en este dispositivo"}</p></div><button class="icon-button light" data-nav="settings" aria-label="Editar perfil">${icon("edit", 17)}</button></article><div class="menu-group"><p class="eyebrow">Organiza tu día</p><button class="menu-row" data-nav="recurring"><span class="menu-icon green">${icon("repeat", 20)}</span><span><strong>Pagos habituales</strong><small>${state.recurring.filter((item) => item.active).length} activos · generación automática</small></span>${icon("chevron", 17)}</button><button class="menu-row" data-nav="logs"><span class="menu-icon gold">${icon("history", 20)}</span><span><strong>Historial de actividad</strong><small>${state.logs.length} eventos registrados</small></span>${icon("chevron", 17)}</button><button class="menu-row" data-nav="categories"><span class="menu-icon blue">${icon("tag", 20)}</span><span><strong>Categorías</strong><small>${state.categories.length} disponibles</small></span>${icon("chevron", 17)}</button></div><div class="menu-group"><p class="eyebrow">Tu experiencia</p><button class="menu-row" data-nav="settings"><span class="menu-icon purple">${icon("settings", 20)}</span><span><strong>Ajustes</strong><small>Modo oscuro, cuenta y acceso rápido</small></span>${icon("chevron", 17)}</button><button class="menu-row" data-action="export-data"><span class="menu-icon teal">${icon("download", 20)}</span><span><strong>Guardar una copia</strong><small>Descarga tus datos locales</small></span>${icon("chevron", 17)}</button></div><div class="local-note">${icon("lock", 16)} <span><strong>Modo local activo</strong><br />Tus movimientos se guardan en este dispositivo. Puedes vincular una cuenta más adelante.</span></div></section>`;
 }
 
 function renderRecurring() {
@@ -374,8 +471,7 @@ function renderCategories() {
 }
 
 function renderSettings() {
-  const dark = state.settings.theme === "dark";
-  return `<section class="view settings-view"><article class="settings-profile"><span class="profile-orb large">${state.profile.name ? escapeHTML(state.profile.name.slice(0, 1).toUpperCase()) : icon("user", 22)}</span><div><p class="eyebrow">Tu perfil</p><h2>${escapeHTML(state.profile.name || "Modo local")}</h2><small>${state.profile.email ? escapeHTML(state.profile.email) : "Sin cuenta vinculada"}</small></div></article><form id="settings-form" class="settings-form"><label class="field-label">Tu nombre<input name="name" value="${escapeHTML(state.profile.name)}" placeholder="¿Cómo te llamamos?" /></label><label class="field-label">Correo electrónico <span class="optional">opcional</span><input name="email" type="email" value="${escapeHTML(state.profile.email)}" placeholder="tu@correo.com" /></label><button class="primary-button full-width" type="submit">Guardar cambios</button></form><div class="settings-section"><p class="eyebrow">Apariencia</p><button class="setting-row" data-action="toggle-theme"><span class="setting-leading ${dark ? "dark" : "light"}">${icon(dark ? "moon" : "sun", 19)}</span><span><strong>Tema ${dark ? "oscuro" : "claro"}</strong><small>Cambia el ambiente de Thrift Help</small></span><span class="switch ${dark ? "checked" : ""}"><i></i></span></button></div><div class="settings-section"><p class="eyebrow">Recordatorios</p><button class="setting-row" data-action="request-notifications"><span class="setting-leading green">${icon("bell", 19)}</span><span><strong>Notificaciones</strong><small>${state.settings.notifications ? "Activas en este dispositivo" : "Aún no configuradas"}</small></span><span class="switch ${state.settings.notifications ? "checked" : ""}"><i></i></span></button></div><div class="settings-section"><p class="eyebrow">Cuenta</p><button class="setting-row" data-action="auth-info"><span class="setting-leading blue">${icon("lock", 19)}</span><span><strong>Vincular con correo</strong><small>Conserva tus datos si cambias de dispositivo</small></span>${icon("chevron", 17)}</button></div><button class="danger-link" data-action="reset-data">Borrar todos los datos locales</button></section>`;
+  return `<section class="view settings-view"><article class="settings-profile"><span class="profile-orb large">${state.profile.name ? escapeHTML(state.profile.name.slice(0, 1).toUpperCase()) : icon("user", 22)}</span><div><p class="eyebrow">Tu perfil</p><h2>${escapeHTML(state.profile.name || "Modo local")}</h2><small>${state.profile.email ? escapeHTML(state.profile.email) : "Sin cuenta vinculada"}</small><span class="cloud-status ${cloudSession ? "connected" : ""}">${escapeHTML(cloudStatus)}</span></div></article><form id="settings-form" class="settings-form"><label class="field-label">Tu nombre<input name="name" value="${escapeHTML(state.profile.name)}" placeholder="¿Cómo te llamamos?" /></label><label class="field-label">Correo electrónico <span class="optional">opcional</span><input name="email" type="email" value="${escapeHTML(state.profile.email)}" placeholder="tu@correo.com" /></label><button class="primary-button full-width" type="submit">Guardar cambios</button></form><div class="settings-section"><p class="eyebrow">Experiencia</p><div class="setting-row setting-row-static"><span class="setting-leading dark">${icon("moon", 19)}</span><span><strong>Modo oscuro</strong><small>Diseñado para consultar tus finanzas con comodidad</small></span><span class="mode-badge">Activo</span></div></div><div class="settings-section"><p class="eyebrow">Acceso rápido</p><button class="setting-row" data-action="request-notifications"><span class="setting-leading green">${icon("bell", 19)}</span><span><strong>Acceso desde la cortina</strong><small>${state.settings.notifications ? "Listo: toca Anotar gasto en la notificación" : "Activa una notificación con el botón Anotar gasto"}</small></span><span class="switch ${state.settings.notifications ? "checked" : ""}"><i></i></span></button></div><div class="settings-section"><p class="eyebrow">Cuenta</p><button class="setting-row" data-action="auth-info"><span class="setting-leading blue">${icon("lock", 19)}</span><span><strong>${cloudSession ? "Cuenta conectada" : "Vincular con correo"}</strong><small>${cloudSession ? escapeHTML(cloudSession.user.email || "Tus datos se sincronizan con Supabase") : "Sincroniza tus datos entre dispositivos"}</small></span>${icon("chevron", 17)}</button></div><button class="danger-link" data-action="reset-data">Borrar todos los datos locales</button></section>`;
 }
 
 function renderView() {
@@ -400,6 +496,18 @@ function render() {
   document.documentElement.dataset.theme = state.settings.theme;
   app.innerHTML = `<div class="app-shell">${renderHeader()}<main id="main-content">${renderView()}</main>${renderBottomNav()}<div id="modal-root"></div></div>`;
   bindViewEvents();
+  const quickAction = new URLSearchParams(location.search).get("quickAction");
+  if (quickAction === "expense" || quickAction === "voice") {
+    pendingQuickCapture = quickAction === "expense";
+    pendingQuickVoice = quickAction === "voice";
+    history.replaceState({}, "", location.pathname + location.hash);
+    if (state.accounts.length) setTimeout(() => {
+      const startVoice = pendingQuickVoice;
+      pendingQuickCapture = false;
+      pendingQuickVoice = false;
+      openMovementModal("expense", { startVoice });
+    }, 80);
+  }
   if (!state.accounts.length && !setupPrompted) {
     setupPrompted = true;
     setTimeout(openPrimaryAccountModal, 0);
@@ -419,6 +527,10 @@ function openModal(content) {
 }
 
 function closeModal() {
+  if (speechRecognition) {
+    speechRecognition.abort();
+    speechRecognition = null;
+  }
   document.querySelector("#modal-root")?.replaceChildren();
   document.body.classList.remove("modal-open");
 }
@@ -431,12 +543,90 @@ function categoryOptions(selected) {
   return state.categories.filter((category) => category !== "Ahorro").map((category) => `<option value="${escapeHTML(category)}" ${category === selected ? "selected" : ""}>${escapeHTML(category)}</option>`).join("");
 }
 
-function openMovementModal(kind = "expense") {
+function parseSpokenAmount(transcript) {
+  const match = transcript.match(/(?:₡|CRC|colones?)?\s*(\d[\d.,]*)/i);
+  if (!match) return null;
+  let raw = match[1].replace(/\s/g, "");
+  if (raw.includes(",") && raw.includes(".")) {
+    raw = raw.lastIndexOf(",") > raw.lastIndexOf(".") ? raw.replace(/\./g, "").replace(",", ".") : raw.replace(/,/g, "");
+  } else if (raw.includes(",")) {
+    const parts = raw.split(",");
+    raw = parts[parts.length - 1].length === 2 ? raw.replace(",", ".") : raw.replace(/,/g, "");
+  } else if (raw.includes(".") && raw.split(".").at(-1).length === 3) {
+    raw = raw.replace(/\./g, "");
+  }
+  const amount = Number(raw);
+  return Number.isFinite(amount) ? Math.round(amount) : null;
+}
+
+function applyVoiceTranscript(transcript, form) {
+  const amount = parseSpokenAmount(transcript);
+  if (amount) form.querySelector("[name='amount']").value = amount;
+  const amountText = transcript.replace(/(?:₡|CRC|colones?)?\s*\d[\d.,]*/i, "");
+  const description = amountText
+    .replace(/\b(anota|anotar|registra|registrar|gasto|gasté|gaste|pagué|pague)\b/gi, "")
+    .replace(/\b(en|por|de)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (description) form.querySelector("[name='description']").value = description.charAt(0).toUpperCase() + description.slice(1);
+  const category = state.categories.find((item) => transcript.toLocaleLowerCase("es-CR").includes(item.toLocaleLowerCase("es-CR")));
+  if (category) form.querySelector("[name='category']").value = category;
+}
+
+function updateVoiceCaptureButton(listening, status) {
+  const button = document.querySelector("[data-action='voice-capture']");
+  if (!button) return;
+  button.classList.toggle("is-listening", listening);
+  button.setAttribute("aria-pressed", String(listening));
+  const statusElement = button.querySelector("[data-voice-status]");
+  if (statusElement && status) statusElement.textContent = status;
+}
+
+function startVoiceCapture() {
+  const form = document.querySelector("#movement-form");
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!form) return;
+  if (!Recognition) {
+    updateVoiceCaptureButton(false, "No disponible en este navegador");
+    return alert("El dictado por voz requiere Chrome o un navegador compatible y permiso para usar el micrófono.");
+  }
+  if (speechRecognition) {
+    speechRecognition.stop();
+    return;
+  }
+  const recognition = new Recognition();
+  recognition.lang = "es-CR";
+  recognition.continuous = false;
+  recognition.interimResults = true;
+  recognition.maxAlternatives = 1;
+  recognition.onstart = () => updateVoiceCaptureButton(true, "Escuchando…");
+  recognition.onresult = (event) => {
+    const transcript = Array.from(event.results).map((result) => result[0].transcript).join(" ");
+    updateVoiceCaptureButton(true, transcript || "Escuchando…");
+    if (event.results[event.results.length - 1].isFinal) applyVoiceTranscript(transcript, form);
+  };
+  recognition.onerror = () => updateVoiceCaptureButton(false, "Toca para dictar");
+  recognition.onend = () => {
+    speechRecognition = null;
+    updateVoiceCaptureButton(false, "Listo para otro dictado");
+  };
+  speechRecognition = recognition;
+  try {
+    recognition.start();
+  } catch (error) {
+    speechRecognition = null;
+    updateVoiceCaptureButton(false, "Toca para dictar");
+  }
+}
+
+function openMovementModal(kind = "expense", options = {}) {
   if (!state.accounts.length) return openPrimaryAccountModal();
   const primary = getPrimaryAccount();
-  openModal(`<div class="modal-heading"><div><p class="eyebrow">Nuevo registro</p><h2>¿Qué pasó hoy?</h2></div><button class="icon-button" data-action="close-modal" aria-label="Cerrar">${icon("close", 20)}</button></div><form id="movement-form" class="modal-form" data-kind="${kind}"><div class="segmented-control"><button type="button" class="${kind === "expense" ? "active expense" : ""}" data-kind-switch="expense">Gasto</button><button type="button" class="${kind === "income" ? "active income" : ""}" data-kind-switch="income">Ingreso</button><button type="button" class="${kind === "transfer" ? "active transfer" : ""}" data-kind-switch="transfer">Transferir</button></div><label class="amount-field"><span>Monto</span><div><b>₡</b><input name="amount" type="number" min="1" step="1" inputmode="decimal" placeholder="0" required autofocus /></div></label><label class="field-label">Descripción<input name="description" placeholder="Descripción del movimiento" required /></label>${kind === "transfer" ? `<div class="two-fields"><label class="field-label">Desde<select name="accountId">${accountOptions(primary?.id)}</select></label><label class="field-label">Hacia<select name="toAccountId">${accountOptions(state.accounts[1]?.id || primary?.id)}</select></label></div>` : `<div class="two-fields"><label class="field-label">Cuenta<select name="accountId">${accountOptions(primary?.id)}</select></label><label class="field-label">Categoría<select name="category">${categoryOptions(kind === "income" ? "Otros" : "Comida")}</select></label></div>`}<label class="field-label">Fecha<input name="date" type="date" value="${isoDate()}" required /></label><button class="primary-button full-width" type="submit">Guardar ${kind === "expense" ? "gasto" : kind === "income" ? "ingreso" : "transferencia"}</button><p class="form-hint">${icon("lock", 14)} Se guarda localmente y puedes editarlo después.</p></form>`);
+  const voiceButton = kind === "expense" ? `<button type="button" class="voice-capture-button" data-action="voice-capture" aria-pressed="false"><span class="voice-indicator">${icon("mic", 18)}</span><span><strong>Hablar</strong><small data-voice-status>Toca para dictar</small></span></button>` : "";
+  openModal(`<div class="modal-heading"><div><p class="eyebrow">Nuevo registro</p><h2>¿Qué pasó hoy?</h2></div><div class="modal-heading-actions">${voiceButton}<button class="icon-button" data-action="close-modal" aria-label="Cerrar">${icon("close", 20)}</button></div></div><form id="movement-form" class="modal-form" data-kind="${kind}"><div class="segmented-control"><button type="button" class="${kind === "expense" ? "active expense" : ""}" data-kind-switch="expense">Gasto</button><button type="button" class="${kind === "income" ? "active income" : ""}" data-kind-switch="income">Ingreso</button><button type="button" class="${kind === "transfer" ? "active transfer" : ""}" data-kind-switch="transfer">Transferir</button></div><label class="amount-field"><span>Monto</span><div><b>₡</b><input name="amount" type="number" min="1" step="1" inputmode="decimal" placeholder="0" required autofocus /></div></label><label class="field-label">Descripción<input name="description" placeholder="Descripción del movimiento" required /></label>${kind === "transfer" ? `<div class="two-fields"><label class="field-label">Desde<select name="accountId">${accountOptions(primary?.id)}</select></label><label class="field-label">Hacia<select name="toAccountId">${accountOptions(state.accounts[1]?.id || primary?.id)}</select></label></div>` : `<div class="two-fields"><label class="field-label">Cuenta<select name="accountId">${accountOptions(primary?.id)}</select></label><label class="field-label">Categoría<select name="category">${categoryOptions(kind === "income" ? "Otros" : "Comida")}</select></label></div>`}<label class="field-label">Fecha<input name="date" type="date" value="${isoDate()}" required /></label><button class="primary-button full-width" type="submit">Guardar ${kind === "expense" ? "gasto" : kind === "income" ? "ingreso" : "transferencia"}</button><p class="form-hint">${icon("lock", 14)} Se guarda localmente y puedes editarlo después.</p></form>`);
   const amountInput = document.querySelector("#movement-form input[name='amount']");
   amountInput?.focus();
+  if (options.startVoice) setTimeout(startVoiceCapture, 180);
 }
 
 function openPrimaryAccountModal() {
@@ -472,7 +662,36 @@ function openCategoryModal() {
 }
 
 function openAuthInfo() {
-  openModal(`<div class="modal-heading"><div><p class="eyebrow">Cuenta Thrift Help</p><h2>Tu información, contigo</h2></div><button class="icon-button" data-action="close-modal" aria-label="Cerrar">${icon("close", 20)}</button></div><div class="auth-copy"><span class="auth-symbol">${icon("lock", 25)}</span><p>El modo local ya está listo para usar. En el siguiente paso conectaremos correo y contraseña con Supabase para sincronizar tus datos sin perder lo que ya registraste.</p><div class="auth-points"><span>${icon("check", 15)} Tus datos locales se conservarán</span><span>${icon("check", 15)} Podrás usar la app sin iniciar sesión</span><span>${icon("check", 15)} La sincronización será opcional</span></div></div><button class="outline-button full-width" data-action="close-modal">Entendido</button>`);
+  if (cloudSession) {
+    return openModal(`<div class="modal-heading"><div><p class="eyebrow">Supabase conectado</p><h2>${escapeHTML(cloudSession.user.email || "Tu cuenta")}</h2></div><button class="icon-button" data-action="close-modal" aria-label="Cerrar">${icon("close", 20)}</button></div><div class="auth-copy"><span class="auth-symbol">${icon("check", 25)}</span><p>Tus datos locales se sincronizan de forma privada con tu proyecto ThriftHelp.</p></div><button class="outline-button full-width" data-action="sign-out">Cerrar sesión</button>`);
+  }
+  openModal(`<div class="modal-heading"><div><p class="eyebrow">Supabase</p><h2>Sincroniza tus finanzas</h2></div><button class="icon-button" data-action="close-modal" aria-label="Cerrar">${icon("close", 20)}</button></div><div class="auth-copy"><span class="auth-symbol">${icon("lock", 25)}</span><p>Crea una cuenta o inicia sesión para conservar tus movimientos en varios dispositivos. La app seguirá funcionando en modo local si no quieres conectarte.</p></div><form id="auth-form" class="modal-form"><label class="field-label">Correo electrónico<input name="email" type="email" placeholder="tu@correo.com" required autofocus /></label><label class="field-label">Contraseña<input name="password" type="password" minlength="6" placeholder="Mínimo 6 caracteres" required /></label><p class="form-hint auth-status" data-auth-status>Tu cuenta solo puede acceder a sus propios datos.</p><button class="primary-button full-width" name="authMode" value="signin" type="submit">Iniciar sesión</button><button class="outline-button full-width" name="authMode" value="signup" type="submit">Crear cuenta</button></form>`);
+}
+
+async function handleAuthSubmit(form) {
+  const data = new FormData(form);
+  const email = String(data.get("email") || "").trim();
+  const password = String(data.get("password") || "");
+  const mode = String(data.get("authMode") || "signin");
+  const status = form.querySelector("[data-auth-status]");
+  if (!supabase) {
+    if (status) status.textContent = "Supabase no está disponible ahora. Puedes seguir en modo local.";
+    return;
+  }
+  if (status) status.textContent = mode === "signup" ? "Creando tu cuenta…" : "Conectando…";
+  const result = mode === "signup"
+    ? await supabase.auth.signUp({ email, password })
+    : await supabase.auth.signInWithPassword({ email, password });
+  if (result.error) {
+    if (status) status.textContent = result.error.message;
+    return;
+  }
+  if (mode === "signup" && !result.data.session) {
+    if (status) status.textContent = "Revisa tu correo para confirmar la cuenta y luego inicia sesión.";
+    return;
+  }
+  closeModal();
+  render();
 }
 
 function openOptionsMenu(title, items) {
@@ -526,6 +745,7 @@ function handleAction(event) {
   const id = element.dataset.id;
   if (action === "close-modal") return closeModal();
   if (action === "quick-expense") return openMovementModal("expense");
+  if (action === "voice-capture") return startVoiceCapture();
   if (action === "quick-income") return openMovementModal("income");
   if (action === "quick-transfer") return openMovementModal("transfer");
   if (action === "edit-balance") return openBalanceModal();
@@ -537,12 +757,7 @@ function handleAction(event) {
   if (action === "add-category") return openCategoryModal();
   if (action === "request-notifications") return requestNotifications();
   if (action === "auth-info") return openAuthInfo();
-  if (action === "toggle-theme") {
-    state.settings.theme = state.settings.theme === "dark" ? "light" : "dark";
-    addLog("Tema actualizado", state.settings.theme === "dark" ? "Tema oscuro" : "Tema claro");
-    persist();
-    return render();
-  }
+  if (action === "sign-out") return supabase.auth.signOut().then(() => { closeModal(); render(); });
   if (action === "export-data") {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
     const link = document.createElement("a");
@@ -651,6 +866,7 @@ document.addEventListener("submit", (event) => {
   if (!(form instanceof HTMLFormElement)) return;
   event.preventDefault();
   if (form.id === "movement-form") return handleMovementSubmit(form);
+  if (form.id === "auth-form") return handleAuthSubmit(form);
   if (form.id === "balance-form") {
     const account = getPrimaryAccount();
     const newBalance = Math.max(0, Number(new FormData(form).get("balance")) || 0);
@@ -676,6 +892,12 @@ document.addEventListener("submit", (event) => {
     persist();
     closeModal();
     render();
+    if (pendingQuickVoice || pendingQuickCapture) {
+      const startVoice = pendingQuickVoice;
+      pendingQuickVoice = false;
+      pendingQuickCapture = false;
+      setTimeout(() => openMovementModal("expense", { startVoice }), 80);
+    }
     return;
   }
   if (form.id === "account-form") {
@@ -715,4 +937,5 @@ document.addEventListener("submit", (event) => {
 processRecurring();
 registerServiceWorker();
 render();
+void initCloudSync();
 setTimeout(checkUpcomingReminders, 700);

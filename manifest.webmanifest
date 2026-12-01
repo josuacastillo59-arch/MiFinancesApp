@@ -3,6 +3,8 @@
   "short_name": "Thrift Help",
   "description": "Control de gastos y metas personales.",
   "start_url": "./",
+  "scope": "./",
+  "id": "thrift-help",
   "display": "standalone",
   "orientation": "portrait",
   "theme_color": "#101820",
@@ -12,7 +14,20 @@
       "src": "./referencia/thrift-help-app-icon.svg",
       "sizes": "512x512",
       "type": "image/svg+xml",
-      "purpose": "any"
+      "purpose": "any maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Anotar gasto",
+      "short_name": "Gasto",
+      "description": "Abrir el registro rápido de gastos",
+      "url": "./?quickAction=expense",
+      "icons": [{
+        "src": "./referencia/thrift-help-app-icon.svg",
+        "sizes": "512x512",
+        "type": "image/svg+xml"
+      }]
     }
   ]
 }
