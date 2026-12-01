@@ -30,6 +30,7 @@ Después abre `http://localhost:4173`.
 - Acceso rápido "Anotar gasto" desde el menú contextual de la app instalada y desde una notificación con acción.
 - Acción "🎙 Hablar" en la notificación y dictado por voz para completar monto, descripción y categoría.
 - Sincronización opcional con Supabase mediante cuenta de usuario y RLS.
+- Módulo Android nativo en `android/` con notificación persistente, `RemoteInput` para dictado/texto desde la cortina y cola de capturas para la PWA.
 - Solicitud de permisos y base para recordatorios del dispositivo.
 
 ## Estructura
@@ -44,3 +45,11 @@ Después abre `http://localhost:4173`.
 ## Próxima etapa
 
 La interfaz ya funciona como prototipo local. La siguiente etapa puede conectar Supabase para registro con correo y contraseña, sincronización opcional y notificaciones más confiables cuando la aplicación no esté abierta.
+
+## Módulo Android nativo
+
+El módulo [android/](./android/) requiere Android Studio con Android SDK 35. Ábrelo como proyecto independiente, espera la sincronización de Gradle y ejecuta `app` en un teléfono Android. La primera apertura solicita el permiso de notificaciones y arranca el servicio persistente de captura rápida.
+
+La notificación nativa acepta frases como `2500 almuerzo` mediante texto o dictado. La captura se guarda en el dispositivo y la PWA la incorpora al abrirse. El interruptor de acceso rápido controla el servicio nativo cuando la PWA se ejecuta dentro de esta app Android.
+
+El workflow [android-apk.yml](./.github/workflows/android-apk.yml) genera el APK y lo publica en la release `android-latest`. La PWA incluye el enlace de descarga directa a ese APK en Ajustes.

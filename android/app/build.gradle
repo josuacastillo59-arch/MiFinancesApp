@@ -1,0 +1,40 @@
+plugins {
+    id "com.android.application"
+}
+
+def webAssetDir = file("$buildDir/generated/assets/webapp")
+
+android {
+    namespace "com.thrifthelp.app"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.thrifthelp.app"
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+    }
+
+    sourceSets {
+        main.assets.srcDir(webAssetDir)
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+}
+
+tasks.register("prepareWebAppAssets", Sync) {
+    from("../index.html") { into "webapp" }
+    from("../manifest.webmanifest") { into "webapp" }
+    from("../sw.js") { into "webapp" }
+    from("../src") { into "webapp/src" }
+    from("../referencia") { into "webapp/referencia" }
+    into(webAssetDir)
+}
+
+tasks.named("preBuild").configure { dependsOn("prepareWebAppAssets") }

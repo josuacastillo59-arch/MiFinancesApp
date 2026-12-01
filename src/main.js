@@ -139,6 +139,8 @@ let supabase = null;
 let cloudSession = null;
 let cloudStatus = "Sin cuenta conectada";
 let cloudSyncTimer = null;
+let installPrompt = null;
+const ANDROID_APK_URL = "https://github.com/josuacastillo59-arch/MiFinancesApp/releases/download/android-latest/app-debug.apk";
 
 function persistLocal() {
   const storageKey = cloudSession ? `${STORAGE_KEY}:${cloudSession.user.id}` : STORAGE_KEY;
@@ -292,6 +294,15 @@ function registerServiceWorker() {
 }
 
 async function requestNotifications() {
+  const nativeQuickCapture = typeof window.ThriftNative?.setQuickCaptureEnabled === "function";
+  if (nativeQuickCapture) {
+    state.settings.notifications = !state.settings.notifications;
+    window.ThriftNative.setQuickCaptureEnabled(state.settings.notifications);
+    addLog(state.settings.notifications ? "Acceso nativo desde la cortina activado" : "Acceso nativo desde la cortina desactivado", "Preferencia del teléfono");
+    persist();
+    updateNotificationToggleUI();
+    return;
+  }
   if (!("Notification" in window)) {
     alert("Este navegador no permite notificaciones web.");
     return;
@@ -301,14 +312,14 @@ async function requestNotifications() {
     await closeQuickCaptureNotification();
     addLog("Acceso desde la cortina desactivado", "La notificación rápida fue ocultada");
     persist();
-    render();
+    updateNotificationToggleUI();
     return;
   }
   const permission = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
   state.settings.notifications = permission === "granted";
   addLog(permission === "granted" ? "Acceso desde la cortina activado" : "Notificaciones rechazadas", "Preferencia del dispositivo");
   persist();
-  render();
+  updateNotificationToggleUI();
   if (permission === "denied") {
     alert("El permiso está bloqueado. Activa las notificaciones de Thrift Help desde los ajustes del navegador o del teléfono.");
     return;
@@ -337,20 +348,84 @@ async function closeQuickCaptureNotification() {
   }
 }
 
+function updateNotificationToggleUI() {
+  const settingRow = document.querySelector(".setting-row[data-action='request-notifications']");
+  const switchElement = settingRow?.querySelector(".switch");
+  const statusElement = settingRow?.querySelector("[data-notification-status]");
+  switchElement?.classList.toggle("checked", state.settings.notifications);
+  if (statusElement) {
+    statusElement.textContent = state.settings.notifications
+      ? "Listo: toca Anotar gasto en la notificación"
+      : ("Notification" in window && Notification.permission === "denied" ? "Permiso bloqueado en este dispositivo" : "Activa una notificación con el botón Anotar gasto");
+  }
+  const notificationButton = document.querySelector(".notification-button");
+  if (state.settings.notifications && notificationButton && !notificationButton.querySelector("i")) {
+    notificationButton.insertAdjacentHTML("beforeend", "<i></i>");
+  }
+  if (!state.settings.notifications) notificationButton?.querySelector("i")?.remove();
+}
+
+function isPWAInstalled() {
+  return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+}
+
+function renderInstallCard() {
+  if (isPWAInstalled() || window.ThriftNative) return "";
+  return `<article class="install-card" data-install-card><span class="install-card-icon">${icon("download", 19)}</span><div><strong>Instalar Thrift Help</strong><p>La PWA mantiene todas las funciones web. Para la cortina nativa descarga la app Android.</p></div><div class="install-card-actions"><button class="subtle-button" data-action="install-pwa">Instalar PWA</button><a class="subtle-button install-apk-link" href="${ANDROID_APK_URL}" target="_blank" rel="noopener">Android nativo</a></div></article>`;
+}
+
+async function installPWA() {
+  if (!installPrompt) {
+    alert("En Android, abre el menú del navegador y elige ‘Instalar aplicación’ o ‘Agregar a pantalla de inicio’.");
+    return;
+  }
+  const promptEvent = installPrompt;
+  installPrompt = null;
+  await promptEvent.prompt();
+  await promptEvent.userChoice;
+  render();
+}
+
+function consumeNativeCaptures() {
+  const bridge = window.ThriftNative;
+  const account = getPrimaryAccount();
+  if (!bridge?.consumeQuickCaptures || !account) return;
+  let entries;
+  try {
+    entries = JSON.parse(bridge.consumeQuickCaptures() || "[]");
+  } catch (error) {
+    console.warn("No se pudieron leer los gastos capturados desde Android", error);
+    return;
+  }
+  if (!Array.isArray(entries) || !entries.length) return;
+  entries.forEach((entry) => {
+    const amount = Number(entry.amount) || 0;
+    if (!amount) return;
+    const transaction = { id: uid("tx"), kind: "expense", amount, description: String(entry.description || "Gasto desde notificación"), category: String(entry.category || "Otros"), accountId: account.id, date: isoDate(), source: "native-notification", status: "confirmed" };
+    state.transactions.unshift(transaction);
+    account.balance -= amount;
+    addLog("Gasto anotado desde la cortina", movementLabel(transaction));
+  });
+  persist();
+  render();
+}
+
 function showQuickCaptureNotification() {
-  return showNotification("Thrift Help · Acceso rápido", {
-    body: "Anota un gasto con Hablar o abre el formulario.",
+  return showNotification("Thrift Help", {
+    body: "Acceso rápido para registrar un gasto.",
     icon: "./referencia/thrift-help-app-icon.svg",
     badge: "./referencia/thrift-help-app-icon.svg",
+    image: "./referencia/referencia-logo-thrift-help.png",
     tag: "thrift-help-quick-capture",
     requireInteraction: true,
     ongoing: true,
     silent: true,
     renotify: false,
+    color: "#2bb88a",
     timestamp: Date.now(),
     data: { url: "./?quickAction=expense" },
     actions: [
-      { action: "quick-voice", title: "🎙 Hablar" },
+      { action: "quick-voice", title: "Dictar gasto" },
       { action: "quick-expense", title: "Anotar gasto" }
     ]
   });
@@ -503,7 +578,7 @@ function renderCategories() {
 
 function renderSettings() {
   const notificationsBlocked = "Notification" in window && Notification.permission === "denied";
-  return `<section class="view settings-view"><article class="settings-profile"><span class="profile-orb large">${state.profile.name ? escapeHTML(state.profile.name.slice(0, 1).toUpperCase()) : icon("user", 22)}</span><div><p class="eyebrow">Tu perfil</p><h2>${escapeHTML(state.profile.name || "Modo local")}</h2><small>${state.profile.email ? escapeHTML(state.profile.email) : "Sin cuenta vinculada"}</small><span class="cloud-status ${cloudSession ? "connected" : ""}">${escapeHTML(cloudStatus)}</span></div></article><form id="settings-form" class="settings-form"><label class="field-label">Tu nombre<input name="name" value="${escapeHTML(state.profile.name)}" placeholder="¿Cómo te llamamos?" /></label><label class="field-label">Correo electrónico <span class="optional">opcional</span><input name="email" type="email" value="${escapeHTML(state.profile.email)}" placeholder="tu@correo.com" /></label><button class="primary-button full-width" type="submit">Guardar cambios</button></form><div class="settings-section"><p class="eyebrow">Experiencia</p><div class="setting-row setting-row-static"><span class="setting-leading dark">${icon("moon", 19)}</span><span><strong>Modo oscuro</strong><small>Diseñado para consultar tus finanzas con comodidad</small></span><span class="mode-badge">Activo</span></div></div><div class="settings-section"><p class="eyebrow">Acceso rápido</p><button class="setting-row" data-action="request-notifications"><span class="setting-leading green">${icon("bell", 19)}</span><span><strong>Acceso desde la cortina</strong><small>${state.settings.notifications ? "Listo: toca Anotar gasto en la notificación" : notificationsBlocked ? "Permiso bloqueado en este dispositivo" : "Activa una notificación con el botón Anotar gasto"}</small></span><span class="switch ${state.settings.notifications ? "checked" : ""}"><i></i></span></button></div><div class="settings-section"><p class="eyebrow">Cuenta</p><button class="setting-row" data-action="auth-info"><span class="setting-leading blue">${icon("lock", 19)}</span><span><strong>${cloudSession ? "Cuenta conectada" : "Vincular con correo"}</strong><small>${cloudSession ? escapeHTML(cloudSession.user.email || "Tus datos se sincronizan con Supabase") : "Sincroniza tus datos entre dispositivos"}</small></span>${icon("chevron", 17)}</button></div><button class="danger-link" data-action="reset-data">Borrar todos los datos locales</button></section>`;
+  return `<section class="view settings-view"><article class="settings-profile"><span class="profile-orb large">${state.profile.name ? escapeHTML(state.profile.name.slice(0, 1).toUpperCase()) : icon("user", 22)}</span><div><p class="eyebrow">Tu perfil</p><h2>${escapeHTML(state.profile.name || "Modo local")}</h2><small>${state.profile.email ? escapeHTML(state.profile.email) : "Sin cuenta vinculada"}</small><span class="cloud-status ${cloudSession ? "connected" : ""}">${escapeHTML(cloudStatus)}</span></div></article><form id="settings-form" class="settings-form"><label class="field-label">Tu nombre<input name="name" value="${escapeHTML(state.profile.name)}" placeholder="¿Cómo te llamamos?" /></label><label class="field-label">Correo electrónico <span class="optional">opcional</span><input name="email" type="email" value="${escapeHTML(state.profile.email)}" placeholder="tu@correo.com" /></label><button class="primary-button full-width" type="submit">Guardar cambios</button></form><div class="settings-section"><p class="eyebrow">Experiencia</p><div class="setting-row setting-row-static"><span class="setting-leading dark">${icon("moon", 19)}</span><span><strong>Modo oscuro</strong><small>Diseñado para consultar tus finanzas con comodidad</small></span><span class="mode-badge">Activo</span></div></div><div class="settings-section"><p class="eyebrow">Acceso rápido</p><button class="setting-row" data-action="request-notifications"><span class="setting-leading green">${icon("bell", 19)}</span><span><strong>Acceso desde la cortina</strong><small data-notification-status>${state.settings.notifications ? "Listo: toca Anotar gasto en la notificación" : notificationsBlocked ? "Permiso bloqueado en este dispositivo" : "Activa una notificación con el botón Anotar gasto"}</small></span><span class="switch ${state.settings.notifications ? "checked" : ""}"><i></i></span></button></div><div class="settings-section"><p class="eyebrow">Cuenta</p><button class="setting-row" data-action="auth-info"><span class="setting-leading blue">${icon("lock", 19)}</span><span><strong>${cloudSession ? "Cuenta conectada" : "Vincular con correo"}</strong><small>${cloudSession ? escapeHTML(cloudSession.user.email || "Tus datos se sincronizan con Supabase") : "Sincroniza tus datos entre dispositivos"}</small></span>${icon("chevron", 17)}</button></div><button class="danger-link" data-action="reset-data">Borrar todos los datos locales</button></section>`;
 }
 
 function renderView() {
@@ -528,6 +603,14 @@ function render() {
   document.documentElement.dataset.theme = state.settings.theme;
   app.innerHTML = `<div class="app-shell">${renderHeader()}<main id="main-content">${renderView()}</main>${renderBottomNav()}<div id="modal-root"></div></div>`;
   bindViewEvents();
+  if (currentView === "settings") {
+    const installCard = renderInstallCard();
+    const settingsForm = app.querySelector("#settings-form");
+    if (installCard && settingsForm) {
+      settingsForm.insertAdjacentHTML("afterend", installCard);
+      app.querySelector("[data-install-card] [data-action='install-pwa']")?.addEventListener("click", handleAction);
+    }
+  }
   const quickAction = new URLSearchParams(location.search).get("quickAction");
   if (quickAction === "expense" || quickAction === "voice") {
     pendingQuickCapture = quickAction === "expense";
@@ -806,6 +889,7 @@ function handleAction(event) {
   if (action === "add-category") return openCategoryModal();
   if (action === "request-notifications") return requestNotifications();
   if (action === "auth-info") return openAuthInfo();
+  if (action === "install-pwa") return installPWA();
   if (action === "sign-out") return supabase.auth.signOut().then(() => { cloudSession = null; state = loadState(); closeModal(); render(); });
   if (action === "export-data") {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
@@ -941,6 +1025,7 @@ document.addEventListener("submit", (event) => {
     persist();
     closeModal();
     render();
+    consumeNativeCaptures();
     if (pendingQuickVoice || pendingQuickCapture) {
       const startVoice = pendingQuickVoice;
       pendingQuickVoice = false;
@@ -985,6 +1070,15 @@ document.addEventListener("submit", (event) => {
 
 processRecurring();
 registerServiceWorker();
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  installPrompt = event;
+  render();
+});
+window.addEventListener("appinstalled", () => {
+  installPrompt = null;
+  render();
+});
 render();
-void initCloudSync();
+void initCloudSync().then(consumeNativeCaptures);
 setTimeout(checkUpcomingReminders, 700);

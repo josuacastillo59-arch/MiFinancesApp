@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">Thrift Help</string>
+    <string name="quick_capture_channel">Acceso rápido de Thrift Help</string>
+    <string name="quick_capture_title">Thrift Help</string>
+    <string name="quick_capture_text">Anota un gasto sin abrir la aplicación</string>
+    <string name="quick_capture_input_label">Ej. 2500 almuerzo</string>
+</resources>
