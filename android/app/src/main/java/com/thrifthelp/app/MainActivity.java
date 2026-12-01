@@ -2,6 +2,7 @@ package com.thrifthelp.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -38,6 +39,16 @@ public class MainActivity extends Activity {
         webView.addJavascriptInterface(new NativeBridge(), "ThriftNative");
         webView.loadUrl("file:///android_asset/index.html");
         setContentView(webView);
+        checkForUpdates();
+    }
+
+    private void checkForUpdates() {
+        UpdateChecker.check(this, BuildConfig.VERSION_CODE, (versionName, versionCode, apkUrl) -> new AlertDialog.Builder(this)
+                .setTitle("Nueva versión de Thrift Help")
+                .setMessage("La versión " + versionName + " está disponible. ¿Quieres descargarla ahora?")
+                .setNegativeButton("Más tarde", null)
+                .setPositiveButton("Actualizar", (dialog, which) -> UpdateChecker.downloadAndInstall(this, apkUrl))
+                .show());
     }
 
     private void requestNotificationPermission() {
