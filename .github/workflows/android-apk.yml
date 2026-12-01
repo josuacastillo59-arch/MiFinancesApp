@@ -60,6 +60,10 @@ jobs:
       - name: Verify bundled PWA
         run: unzip -l android/app/build/outputs/apk/release/app-release.apk | grep "assets/index.html"
 
+      - name: Keep legacy APK download link compatible
+        shell: bash
+        run: cp android/app/build/outputs/apk/release/app-release.apk android/app/build/outputs/apk/release/app-debug.apk
+
       - name: Publish APK release
         uses: softprops/action-gh-release@v2
         with:
@@ -69,5 +73,6 @@ jobs:
           make_latest: false
           target_commitish: ${{ github.sha }}
           files: |
+            android/app/build/outputs/apk/release/app-debug.apk
             android/app/build/outputs/apk/release/app-release.apk
             android/app/build/outputs/version.json
