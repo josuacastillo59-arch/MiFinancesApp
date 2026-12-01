@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
             }
         });
         webView.addJavascriptInterface(new NativeBridge(), "ThriftNative");
-        webView.loadUrl("file:///android_asset/webapp/index.html");
+        webView.loadUrl("file:///android_asset/index.html");
         setContentView(webView);
     }
 
