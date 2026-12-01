@@ -374,6 +374,10 @@ function renderInstallCard() {
   return `<article class="install-card" data-install-card><span class="install-card-icon">${icon("download", 19)}</span><div><strong>Instalar Thrift Help</strong><p>La PWA mantiene todas las funciones web. Para la cortina nativa descarga la app Android.</p></div><div class="install-card-actions"><button class="subtle-button" data-action="install-pwa">Instalar PWA</button><a class="subtle-button install-apk-link" href="${ANDROID_APK_URL}" target="_blank" rel="noopener">Android nativo</a></div></article>`;
 }
 
+function renderNativeDownloadRow() {
+  return `<button class="menu-row native-download-row" data-action="download-native"><span class="menu-icon teal">${icon("download", 20)}</span><span><strong>Android nativo</strong><small>Descarga la app con acceso desde la cortina</small></span><span class="install-badge">APK</span></button>`;
+}
+
 async function installPWA() {
   if (!installPrompt) {
     alert("En Android, abre el menú del navegador y elige ‘Instalar aplicación’ o ‘Agregar a pantalla de inicio’.");
@@ -603,6 +607,13 @@ function render() {
   document.documentElement.dataset.theme = state.settings.theme;
   app.innerHTML = `<div class="app-shell">${renderHeader()}<main id="main-content">${renderView()}</main>${renderBottomNav()}<div id="modal-root"></div></div>`;
   bindViewEvents();
+  if (currentView === "more") {
+    const experienceGroup = app.querySelector(".more-view .menu-group:last-of-type");
+    if (experienceGroup) {
+      experienceGroup.insertAdjacentHTML("beforeend", renderNativeDownloadRow());
+      experienceGroup.querySelector("[data-action='download-native']")?.addEventListener("click", handleAction);
+    }
+  }
   if (currentView === "settings") {
     const installCard = renderInstallCard();
     const settingsForm = app.querySelector("#settings-form");
@@ -890,6 +901,10 @@ function handleAction(event) {
   if (action === "request-notifications") return requestNotifications();
   if (action === "auth-info") return openAuthInfo();
   if (action === "install-pwa") return installPWA();
+  if (action === "download-native") {
+    window.open(ANDROID_APK_URL, "_blank", "noopener");
+    return;
+  }
   if (action === "sign-out") return supabase.auth.signOut().then(() => { cloudSession = null; state = loadState(); closeModal(); render(); });
   if (action === "export-data") {
     const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
