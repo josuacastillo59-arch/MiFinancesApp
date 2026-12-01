@@ -11,9 +11,10 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.os.Build;
 import android.os.IBinder;
+import android.widget.RemoteViews;
 
 public class QuickCaptureService extends Service {
-    public static final String CHANNEL_ID = "thrift_help_quick_capture";
+    public static final String CHANNEL_ID = "thrift_help_quick_capture_v2";
     private static final String PREFS = "thrift_help_native_capture";
     private static final String ENABLED = "enabled";
     private static final int NOTIFICATION_ID = 7042;
@@ -103,6 +104,17 @@ public class QuickCaptureService extends Service {
 
         String last = QuickCaptureStore.lastDescription(this);
         String body = last.isEmpty() ? getString(com.thrifthelp.app.R.string.quick_capture_text) : "Guardado: " + last;
+        RemoteViews compactView = new RemoteViews(getPackageName(), com.thrifthelp.app.R.layout.notification_quick_capture);
+        RemoteViews expandedView = new RemoteViews(getPackageName(), com.thrifthelp.app.R.layout.notification_quick_capture_expanded);
+        String status = last.isEmpty() ? "LISTA PARA CAPTURAR" : "ÚLTIMO GASTO GUARDADO";
+        compactView.setTextViewText(com.thrifthelp.app.R.id.notification_status, status);
+        compactView.setTextViewText(com.thrifthelp.app.R.id.notification_title, "Anota un gasto");
+        compactView.setTextViewText(com.thrifthelp.app.R.id.notification_hint, "Toca Dictar o Anotar para comenzar");
+        expandedView.setTextViewText(com.thrifthelp.app.R.id.notification_status, status);
+        expandedView.setTextViewText(com.thrifthelp.app.R.id.notification_title, "Captura rápida");
+        expandedView.setTextViewText(com.thrifthelp.app.R.id.notification_hint, last.isEmpty()
+                ? "Escribe o dicta algo como: 2500 almuerzo"
+                : "Guardado: " + last);
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
@@ -118,6 +130,9 @@ public class QuickCaptureService extends Service {
                 .setColor(Color.rgb(43, 184, 138))
                 .setColorized(true)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_SERVICE)
+                .setCustomContentView(compactView)
+                .setCustomBigContentView(expandedView)
                 .addAction(voiceAction)
                 .addAction(textAction);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
