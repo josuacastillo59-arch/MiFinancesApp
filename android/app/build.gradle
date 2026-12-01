@@ -33,11 +33,11 @@ dependencies {
 }
 
 tasks.register("prepareWebAppAssets", Sync) {
-    from("../index.html")
-    from("../manifest.webmanifest")
-    from("../sw.js")
-    from("../src") { into "src" }
-    from("../referencia") { into "referencia" }
+    from(rootProject.file("../index.html"))
+    from(rootProject.file("../manifest.webmanifest"))
+    from(rootProject.file("../sw.js"))
+    from(rootProject.file("../src")) { into "src" }
+    from(rootProject.file("../referencia")) { into "referencia" }
     into(webAssetDir)
 }
 
