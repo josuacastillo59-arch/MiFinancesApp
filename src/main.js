@@ -608,7 +608,7 @@ function render() {
   app.innerHTML = `<div class="app-shell">${renderHeader()}<main id="main-content">${renderView()}</main>${renderBottomNav()}<div id="modal-root"></div></div>`;
   bindViewEvents();
   if (currentView === "more") {
-    const experienceGroup = app.querySelector(".more-view .menu-group:last-of-type");
+    const experienceGroup = app.querySelectorAll(".more-view .menu-group")[1];
     if (experienceGroup) {
       experienceGroup.insertAdjacentHTML("beforeend", renderNativeDownloadRow());
       experienceGroup.querySelector("[data-action='download-native']")?.addEventListener("click", handleAction);
