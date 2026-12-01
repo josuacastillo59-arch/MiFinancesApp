@@ -8,6 +8,10 @@ android {
     namespace "com.thrifthelp.app"
     compileSdk 35
 
+    buildFeatures {
+        buildConfig true
+    }
+
     defaultConfig {
         applicationId "com.thrifthelp.app"
         minSdk 24
